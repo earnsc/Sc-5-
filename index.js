@@ -1,0 +1,376 @@
+const {
+    default: makeWASocket,
+    useMultiFileAuthState,
+    DisconnectReason,
+    fetchLatestBaileysVersion
+} = require("@whiskeysockets/baileys");
+const pino = require("pino");
+const fs = require("fs");
+const path = require("path");
+const readline = require("readline");
+const config = require("./config");
+
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+const randomDelay = (min = config.antiBan.minDelayMs, max = config.antiBan.maxDelayMs) =>
+    Math.floor(Math.random() * (max - min + 1)) + min;
+
+function askPhoneNumber(promptText) {
+    return new Promise((resolve) => {
+        if (!process.stdin.isTTY && !process.stdin.readable) {
+            resolve("");
+            return;
+        }
+        const rl = readline.createInterface({
+            input: process.stdin,
+            output: process.stdout
+        });
+        rl.question(promptText, (answer) => {
+            rl.close();
+            resolve(String(answer || "").trim());
+        });
+    });
+}
+
+// كاش لحفظ الرسائل لإرسالها للمطور خاص عند حذفها
+const messageStore = new Map();
+function cacheMessage(msg) {
+    if (!msg?.key?.id || !msg?.message) return;
+    messageStore.set(`${msg.key.remoteJid}:${msg.key.id}`, {
+        key: msg.key,
+        message: msg.message,
+        pushName: msg.pushName || "مستخدم",
+        timestamp: Date.now()
+    });
+    if (messageStore.size > 2500) {
+        const oldestKey = messageStore.keys().next().value;
+        messageStore.delete(oldestKey);
+    }
+}
+
+function extractMessageText(messageObj) {
+    if (!messageObj) return "[محتوى غير نصي أو وسائط]";
+    return (
+        messageObj.conversation ||
+        messageObj.extendedTextMessage?.text ||
+        messageObj.imageMessage?.caption ||
+        messageObj.videoMessage?.caption ||
+        messageObj.documentMessage?.caption ||
+        (messageObj.imageMessage ? "[صورة]" : null) ||
+        (messageObj.videoMessage ? "[فيديو]" : null) ||
+        (messageObj.audioMessage ? "[مقطع صوتي]" : null) ||
+        (messageObj.stickerMessage ? "[ملصق]" : null) ||
+        (messageObj.contactMessage ? `[جهة اتصال: ${messageObj.contactMessage.displayName || ""}]` : null) ||
+        "[رسالة أخرى]"
+    );
+}
+
+const dbPath = path.join(__dirname, "database.json");
+function loadDB() {
+    if (!fs.existsSync(dbPath)) {
+        const init = {
+            users: {},
+            groups: {},
+            bannedUsers: [],
+            subBots: [],
+            eliteMode: false,
+            aiEnabled: true,
+            aiDiscussion: false,
+            aiOpenChat: false,
+            aiMemory: [],
+            stats: {
+                totalMessages: 0,
+                daily: {},
+                weekly: {},
+                activityHours: {}
+            }
+        };
+        fs.writeFileSync(dbPath, JSON.stringify(init, null, 2));
+    }
+    const data = JSON.parse(fs.readFileSync(dbPath, "utf-8"));
+    data.users ||= {};
+    data.groups ||= {};
+    data.bannedUsers ||= [];
+    data.subBots ||= [];
+    data.aiMemory ||= [];
+    data.stats ||= { totalMessages: 0, daily: {}, weekly: {}, activityHours: {} };
+    if (typeof data.aiEnabled !== "boolean") data.aiEnabled = true;
+    if (typeof data.aiDiscussion !== "boolean") data.aiDiscussion = false;
+    if (typeof data.aiOpenChat !== "boolean") data.aiOpenChat = false;
+    return data;
+}
+
+function saveDB(db) {
+    fs.writeFileSync(dbPath, JSON.stringify(db, null, 2));
+}
+
+// نظام Anti-Ban لتقليل سرعة الرد ومنع الحظر
+let globalReplyTimestamps = [];
+const lastChatReplyAt = new Map();
+
+function canSendAntiBan(chatId) {
+    const now = Date.now();
+    globalReplyTimestamps = globalReplyTimestamps.filter((t) => now - t < 60000);
+    if (globalReplyTimestamps.length >= config.antiBan.maxRepliesPerMinute) {
+        return false;
+    }
+    const prevChatTime = lastChatReplyAt.get(chatId) || 0;
+    if (now - prevChatTime < config.antiBan.minGapBetweenSameChatMs) {
+        return false;
+    }
+    globalReplyTimestamps.push(now);
+    lastChatReplyAt.set(chatId, now);
+    return true;
+}
+
+// تحميل ملفات الأقسام من مجلد commands
+const modules = {};
+const commandsDir = path.join(__dirname, "commands");
+if (fs.existsSync(commandsDir)) {
+    for (const file of fs.readdirSync(commandsDir).filter((f) => f.endsWith(".js")).sort()) {
+        modules[file] = require(path.join(commandsDir, file));
+    }
+}
+
+let pairingPhone = "";
+let pairingRequested = false;
+let pairingAttempts = 0;
+
+async function startBot() {
+    pairingRequested = false;
+    const { state, saveCreds } = await useMultiFileAuthState("./auth_session");
+    const { version } = await fetchLatestBaileysVersion();
+
+    const sock = makeWASocket({
+        version,
+        logger: pino({ level: "silent" }),
+        auth: state,
+        printQRInTerminal: false,
+        browser: ["SC BOT V5", "Chrome", "120.0.0"],
+        markOnlineOnConnect: false,
+        syncFullHistory: false,
+        connectTimeoutMs: 60000,
+        defaultQueryTimeoutMs: 60000
+    });
+
+    sock.ev.on("creds.update", saveCreds);
+
+    if (!sock.authState.creds.registered && !pairingPhone) {
+        const preset = (process.env.PHONE || config.pairingPhone || "").replace(/[^0-9]/g, "");
+        if (preset.length >= 8) {
+            pairingPhone = preset;
+        } else {
+            const input = await askPhoneNumber(
+                "\n📱 أدخل رقم الهاتف لربط البوت بالكود (مثال: 201212056766): "
+            );
+            const cleaned = input.replace(/[^0-9]/g, "");
+            if (cleaned.length >= 8) {
+                pairingPhone = cleaned;
+            } else {
+                console.log("⚠️ لم يتم إدخال رقم صحيح؛ عيّن PHONE في المتغيرات أو config.pairingPhone.");
+            }
+        }
+    }
+
+    sock.ev.on("connection.update", async ({ connection, lastDisconnect }) => {
+        if (
+            (connection === "connecting" || connection === "open") &&
+            !sock.authState.creds.registered &&
+            pairingPhone &&
+            !pairingRequested &&
+            pairingAttempts < 3
+        ) {
+            pairingRequested = true;
+            pairingAttempts += 1;
+            try {
+                await sleep(3000);
+                const code = await sock.requestPairingCode(pairingPhone);
+                const formattedCode = String(code).match(/.{1,4}/g)?.join("-") || code;
+                console.log("\n╔══════════════════════════════════════╗");
+                console.log(`  🔐 كود الربط للرقم (${pairingPhone}):`);
+                console.log(`  👉  ${formattedCode}`);
+                console.log("  واتساب > الأجهزة المرتبطة > الربط برقم الهاتف");
+                console.log("╚══════════════════════════════════════╝\n");
+            } catch (err) {
+                pairingRequested = false;
+                console.log("❌ تعذر إصدار كود الربط:", err?.message || err);
+            }
+        }
+
+        if (connection === "open") {
+            pairingPhone = "";
+            pairingAttempts = 0;
+            console.log(`\n✅ تم تشغيل ${config.botName} بنجاح ومتصل الآن!\n`);
+        } else if (connection === "close") {
+            const statusCode = lastDisconnect?.error?.output?.statusCode;
+            console.log(`⚠️ تم إغلاق الاتصال (Status: ${statusCode || "غير معروف"})`);
+            if (statusCode === DisconnectReason.loggedOut) {
+                console.log("❌ تم تسجيل الخروج من الجلسة. احذف مجلد auth_session وأعد التشغيل.");
+                return;
+            }
+            if (pairingPhone && pairingAttempts >= 3) {
+                console.log("❌ انتهت محاولات كود الربط على هذه الجلسة؛ أعد التشغيل للمحاولة من جديد.");
+                pairingAttempts = 0;
+                pairingPhone = "";
+                return;
+            }
+            await sleep(4500);
+            startBot();
+        }
+    });
+
+    // إرسال الرسائل المحذوفة إلى خاص المطور
+    sock.ev.on("messages.update", async (updates) => {
+        if (!config.antiBan.forwardDeletedToOwner) return;
+        for (const item of updates) {
+            const isProtocolDelete =
+                item.update?.message === null ||
+                item.update?.messageStubType === 1 ||
+                item.update?.messageStubType === 7;
+            if (!isProtocolDelete) continue;
+
+            const cacheKey = `${item.key.remoteJid}:${item.key.id}`;
+            const cached = messageStore.get(cacheKey);
+            if (!cached) continue;
+
+            const deletedBy = item.key.participant || item.key.remoteJid;
+            const deletedNum = deletedBy.split("@")[0].split(":")[0];
+            const contentText = extractMessageText(cached.message);
+
+            const ownerAlert =
+                "╔══════════════════════════════╗\n" +
+                "   🗑️ *ر صـد ر سـالـة مـحـذوفـة* 🗑️\n" +
+                "╚══════════════════════════════╝\n\n" +
+                `👤 *المرسل:* ${cached.pushName} (@${deletedNum})\n` +
+                `📍 *المحادثة:* ${item.key.remoteJid}\n` +
+                `📝 *المحتوى:*\n${contentText}\n\n` +
+                `👑 *${config.botName}*`;
+
+            for (const ownerNum of config.owners) {
+                const ownerJid = `${ownerNum.replace(/[^0-9]/g, "")}@s.whatsapp.net`;
+                await sleep(1500);
+                await sock.sendMessage(ownerJid, { text: ownerAlert }).catch(() => {});
+            }
+        }
+    });
+
+    // تذكير الصلاة على النبي كل ساعة للجروبات المفعّل فيها الأمر
+    setInterval(async () => {
+        const db = loadDB();
+        const prayerMsg =
+            "╔══════════════════════════════════╗\n" +
+            "     🕌 *تـذكـيـر الـسـاعـة الـمـبـارك* 🕌\n" +
+            "╚══════════════════════════════════╝\n\n" +
+            "✨ *اللهم صل وسلم وبارك على سيدنا محمد صلى الله عليه وسلم* ✨\n" +
+            `👑 *${config.botName}*`;
+
+        for (const [jid, g] of Object.entries(db.groups)) {
+            if (g.prayersHourly && !g.sleeping) {
+                await sleep(randomDelay(1800, 3500));
+                await sock.sendMessage(jid, { text: prayerMsg }).catch(() => {});
+            }
+        }
+    }, 60 * 60 * 1000);
+
+    // استقبال الرسائل وتشغيل الأوامر مع مراعاة Anti-Ban
+    sock.ev.on("messages.upsert", async ({ messages, type }) => {
+        if (type !== "notify") return;
+        const msg = messages[0];
+        if (!msg?.message || msg.key.fromMe) return;
+
+        cacheMessage(msg);
+
+        const db = loadDB();
+        const chatId = msg.key.remoteJid;
+        const isGroup = chatId.endsWith("@g.us");
+        const sender = msg.key.participant || chatId;
+        const senderNum = sender.split("@")[0].split(":")[0];
+        const isOwner = config.owners.includes(senderNum);
+
+        // الحظر العام (يمنع استخدام البوت أو التنصيب)
+        if (!isOwner && db.bannedUsers.includes(senderNum)) return;
+
+        // تحديث إحصائيات النشاط والرسائل
+        const todayKey = new Date().toISOString().slice(0, 10);
+        const nowObj = new Date();
+        const weekStart = new Date(nowObj);
+        weekStart.setDate(nowObj.getDate() - nowObj.getDay());
+        const weekKey = weekStart.toISOString().slice(0, 10);
+
+        db.stats.totalMessages += 1;
+        db.stats.daily[todayKey] ||= {};
+        db.stats.daily[todayKey][senderNum] = (db.stats.daily[todayKey][senderNum] || 0) + 1;
+
+        db.stats.weekly[weekKey] ||= {};
+        db.stats.weekly[weekKey][senderNum] = (db.stats.weekly[weekKey][senderNum] || 0) + 1;
+
+        db.stats.activityHours[todayKey] ||= {};
+        db.stats.activityHours[todayKey][senderNum] ||= new Set ? [] : [];
+        if (!Array.isArray(db.stats.activityHours[todayKey][senderNum])) {
+            db.stats.activityHours[todayKey][senderNum] = [];
+        }
+        const currentHour = nowObj.getHours();
+        if (!db.stats.activityHours[todayKey][senderNum].includes(currentHour)) {
+            db.stats.activityHours[todayKey][senderNum].push(currentHour);
+        }
+
+        if (isGroup) {
+            db.groups[chatId] ||= {
+                welcomeEnabled: false,
+                goodbyeEnabled: false,
+                prayersHourly: false,
+                sleeping: false,
+                staffOnly: false,
+                warnings: {},
+                muted: {},
+                ghostMuted: {}
+            };
+        }
+        saveDB(db);
+
+        // وضع النخبة: لا أحد يستخدم البوت غير المطور عند تفعيله
+        if (db.eliteMode && !isOwner) return;
+
+        // وضع النوم في الجروب: لا يعمل البوت في الجروب إلا بعد .اصحي من المطور
+        const groupCfg = isGroup ? db.groups[chatId] : null;
+        const rawText = (
+            msg.message.conversation ||
+            msg.message.extendedTextMessage?.text ||
+            msg.message.imageMessage?.caption ||
+            ""
+        ).trim();
+
+        if (isGroup && groupCfg?.sleeping && !isOwner && rawText !== `${config.prefix}اصحي`) {
+            return;
+        }
+
+        if (!canSendAntiBan(chatId)) return;
+
+        await sock.sendPresenceUpdate("composing", chatId).catch(() => {});
+        await sleep(randomDelay());
+        await sock.sendPresenceUpdate("paused", chatId).catch(() => {});
+
+        const ctx = {
+            sock,
+            msg,
+            db,
+            saveDB,
+            chatId,
+            isGroup,
+            sender,
+            senderNum,
+            isOwner,
+            config,
+            messageStore,
+            extractMessageText
+        };
+
+        for (const file of Object.keys(modules)) {
+            if (typeof modules[file].onMessage === "function") {
+                const handled = await modules[file].onMessage(ctx);
+                if (handled) break;
+            }
+        }
+    });
+}
+
+startBot();
