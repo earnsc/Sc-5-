@@ -1,0 +1,16 @@
+{
+  "name": "sc-bot-v5-charisma",
+  "version": "5.0.0",
+  "description": "SC BOT V5 CHARISMA - Modular WhatsApp Bot with Pairing Code, Anti-Ban, AI & Mini-Games",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "latest",
+    "pino": "^9.0.0",
+    "qrcode": "^1.5.4",
+    "qrcode-terminal": "^0.12.0",
+    "axios": "^1.7.9"
+  }
+}
