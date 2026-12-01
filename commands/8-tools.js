@@ -34,6 +34,28 @@ function safeMathEval(expr) {
     return result;
 }
 
+async function translateToArabic(text) {
+    if (!text) return "";
+    const arabicChars = (text.match(/[\u0600-\u06FF]/g) || []).length;
+    if (arabicChars > text.length * 0.45) {
+        return text;
+    }
+
+    try {
+        const res = await axios.get("https://api.mymemory.translated.net/get", {
+            params: {
+                q: text.slice(0, 500),
+                langpair: "en|ar"
+            },
+            timeout: 8000
+        });
+        const translated = res.data?.responseData?.translatedText;
+        return translated && !translated.includes("MYMEMORY WARNING") ? translated : text;
+    } catch {
+        return text;
+    }
+}
+
 function runCodeByLanguage(langRaw, code) {
     return new Promise((resolve) => {
         const lang = (langRaw || "").trim().toLowerCase();
@@ -271,9 +293,26 @@ module.exports = {
             }
 
             try {
-                const wikiUrl = `https://ar.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(rest)}`;
-                const res = await axios.get(wikiUrl, { timeout: 10000 });
-                const summary = res.data?.extract;
+                let summary = "";
+                try {
+                    const arWikiUrl = `https://ar.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(rest)}`;
+                    const arRes = await axios.get(arWikiUrl, { timeout: 10000 });
+                    summary = arRes.data?.extract || "";
+                } catch {
+                    // fallback to English Wikipedia + Arabic translation
+                }
+
+                if (!summary) {
+                    const enWikiUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(rest)}`;
+                    const enRes = await axios.get(enWikiUrl, { timeout: 10000 });
+                    const rawEn = enRes.data?.extract || "";
+                    if (rawEn) {
+                        summary = await translateToArabic(rawEn.slice(0, 900));
+                    }
+                } else {
+                    summary = await translateToArabic(summary.slice(0, 1400));
+                }
+
                 if (summary) {
                     await sock.sendMessage(
                         chatId,
@@ -396,4 +435,4 @@ module.exports = {
         return false;
     }
 };
-          
+                        
