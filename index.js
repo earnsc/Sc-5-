@@ -316,7 +316,6 @@ async function startBot() {
         db.stats.weekly[weekKey][senderNum] = (db.stats.weekly[weekKey][senderNum] || 0) + 1;
 
         db.stats.activityHours[todayKey] ||= {};
-        db.stats.activityHours[todayKey][senderNum] ||= new Set ? [] : [];
         if (!Array.isArray(db.stats.activityHours[todayKey][senderNum])) {
             db.stats.activityHours[todayKey][senderNum] = [];
         }
