@@ -170,7 +170,9 @@ module.exports = {
                 }
                 currentRound.attemptedBy.add(senderNum);
 
-                const isRight = currentRound.answers.some((ans) => guess === ans.toLowerCase() || guess.startsWith(ans.toLowerCase()));
+                const isRight = currentRound.answers.some(
+                    (ans) => guess === ans.toLowerCase() || guess.startsWith(ans.toLowerCase())
+                );
                 if (isRight) {
                     activeRounds.delete(chatId);
                     rewardWinner(db, senderNum, currentRound.prize || 500);
@@ -220,7 +222,7 @@ module.exports = {
                 `• *${p}عكس* — كلمة معكوسة وأول إجابة تكسب (500sc)\n` +
                 `• *${p}نكتة* — 50 نكتة\n` +
                 `• *${p}خوف* — 10 قصص رعب قصيرة\n` +
-                `• *${p}اكس او* — لعبة X-O باختيارات ومحاولة واحدة\n` +
+                `• *${p}اكس* — لعبة X-O باختيارات ومحاولة واحدة\n` +
                 `• *${p}اعلام* — 100 دولة باختيارات ومحاولة واحدة (500sc)\n` +
                 `• *${p}اعلام 2* — 100 دولة + 3 تلميحات ومحاولة واحدة (500sc)\n` +
                 `• *${p}كورة* — أسئلة كروية خاصة بـ .كورة باختيارات ومحاولة واحدة\n` +
@@ -448,4 +450,44 @@ module.exports = {
                         "╔════════════════════════════════════╗\n" +
                         `        🕵️ *تـم تـفـعـيـل لـعـبـة (${cmd})* 🕵️\n` +
                         "╚════════════════════════════════════╝\n\n" +
-                        `📩 تم إرسال
+                               `📩 تم إرسال دورك السري في الخاص كعرض لمرة واحدة إلى @${senderNum}!\n👑 *${config.botName}*`,
+                    mentions: [sender]
+                },
+                { quoted: msg }
+            );
+            return true;
+        }
+
+        // .شطرنج : لعبة شطرنج جماعية
+        if (cmd === "شطرنج") {
+            const board =
+                "♜ ♞ ♝ ♛ ♚ ♝ ♞ ♜\n" +
+                "♟ ♟ ♟ ♟ ♟ ♟ ♟ ♟\n" +
+                "⬜ ⬛ ⬜ ⬛ ⬜ ⬛ ⬜ ⬛\n" +
+                "⬛ ⬜ ⬛ ⬜ ⬛ ⬜ ⬛ ⬜\n" +
+                "⬜ ⬛ ⬜ ⬛ ⬜ ⬛ ⬜ ⬛\n" +
+                "⬛ ⬜ ⬛ ⬜ ⬛ ⬜ ⬛ ⬜\n" +
+                "♙ ♙ ♙ ♙ ♙ ♙ ♙ ♙\n" +
+                "♖ ♘ ♗ ♕ ♔ ♗ ♘ ♖";
+
+            await sock.sendMessage(
+                chatId,
+                {
+                    text:
+                        "╔════════════════════════════════════╗\n" +
+                        "        ♟️ *طـاولـة الـشـطـرنـج الـجـمـاعـيـة* ♟️\n" +
+                        "╚════════════════════════════════════╝\n\n" +
+                        `👤 *المتحدي:* @${senderNum}\n\n${board}\n\n` +
+                        `💡 منشن خصمك لبدء المباراة الجماعية! 👑 *${config.botName}*`,
+                    mentions: [sender]
+                },
+                { quoted: msg }
+            );
+            return true;
+        }
+
+        return false;
+    }
+};
+
+ 
