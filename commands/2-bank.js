@@ -137,7 +137,7 @@ function formatBag(inv) {
 
 module.exports = {
     async onMessage(ctx) {
-        const { sock, msg, db, saveDB, chatId, isGroup, sender, senderNum, config } = ctx;
+        const { sock, msg, db, saveDB, chatId, sender, senderNum, config } = ctx;
         const body = (
             msg.message.conversation ||
             msg.message.extendedTextMessage?.text ||
@@ -189,10 +189,7 @@ module.exports = {
             const medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"];
             const listText = entries.length
                 ? entries
-                      .map(
-                          (u, idx) =>
-                              `${medals[idx]} @${u.num} — *${u.balance}sc*`
-                      )
+                      .map((u, idx) => `${medals[idx]} @${u.num} — *${u.balance}sc*`)
                       .join("\n")
                 : "لا يوجد أرصدة مسجلة بعد.";
 
@@ -273,7 +270,7 @@ module.exports = {
                         "╔════════════════════════════════════╗\n" +
                         `    🛒 *مـتـجـر ${config.botName}* 🛒\n` +
                         "╚════════════════════════════════════╝\n\n" +
-                        "💡 *لشراء أي سلعة اكتب:* `.شراء اسم السلعة`\n" +
+                        `💡 *لشراء أي سلعة اكتب:* *${p}شراء اسم السلعة*\n` +
                         "⚡ *ملاحظة:* أقل سعر في المتجر يبدأ من *3000sc*.\n\n" +
                         `${lines}\n\n` +
                         `👑 *${config.botName}*`
@@ -544,4 +541,5 @@ module.exports = {
                     chatId,
                     {
                         text:
-          
+                            "╔════════════════════════════════════╗\n" +
+                       
