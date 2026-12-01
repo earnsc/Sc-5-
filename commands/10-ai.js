@@ -44,7 +44,7 @@ const ANIME_PERSONAS = {
     ميسا: { name: "ميسا أماني", emoji: "🖤", quote: "طاقة وحماس لا يتوقفان!" },
     هيناتا: { name: "هيناتا هيوغا", emoji: "🪻", quote: "سأبذل أقصى ما لدي بهدوء وشجاعة." },
     فيجيتا: { name: "فيجيتا", emoji: "👑", quote: "كبرياء أمير السايان لا ينكسر." },
-    ايتاشي: { name: "إيتاشي أوتشيها", emoji: " crows", quote: "الحقيقة أحياناً أعمق مما تراه العين." },
+    ايتاشي: { name: "إيتاشي أوتشيها", emoji: "🦅", quote: "الحقيقة أحياناً أعمق مما تراه العين." },
     مادارا: { name: "مادارا أوتشيها", emoji: "🔥", quote: "قوة الأوتشيها تتجاوز حدود الخيال." },
     اسكانور: { name: "إسكانور", emoji: "☀️", quote: "في منتصف النهار، لا أحد يعلو فوقي." },
     سيتاما: { name: "سايتاما", emoji: "👊", quote: "بلكمة واحدة... الأمر ينتهي فوراً." },
@@ -116,7 +116,7 @@ async function generateSmartReply({ prompt, personaTitle, personaInstruction, me
             const text = res.data?.reply || res.data?.text || res.data?.content;
             if (text && typeof text === "string") return text.trim();
         } catch {
-            // fallback ذكي محلي في حال عدم توفر خدمة خارجية أو انتهاء المهلة
+            // fallback ذكي محلي
         }
     }
 
@@ -258,7 +258,7 @@ module.exports = {
             );
 
             discussionInterval = setInterval(async () => {
-                const freshDB = loadFreshDB(ctx);
+                const freshDB = ctx.db;
                 if (!freshDB.aiDiscussion || !freshDB.aiEnabled) {
                     clearInterval(discussionInterval);
                     discussionInterval = null;
@@ -358,7 +358,7 @@ module.exports = {
             );
 
             openChatInterval = setInterval(async () => {
-                const freshDB = loadFreshDB(ctx);
+                const freshDB = ctx.db;
                 if (!freshDB.aiOpenChat || !freshDB.aiEnabled) {
                     clearInterval(openChatInterval);
                     openChatInterval = null;
@@ -428,7 +428,6 @@ module.exports = {
 
         // باقي أوامر الذكاء الاصطناعي تتطلب أن يكون الذكاء مفعلاً
         if (!db.aiEnabled) return false;
-
         if (!body.startsWith(p)) return false;
 
         const withoutPrefix = body.slice(p.length).trim();
@@ -482,4 +481,5 @@ module.exports = {
 
             const aiReply = await generateSmartReply({
                 prompt: effectivePrompt,
-                personaTitle: `${anime.name}
+                personaTitle: `${anime.name} ${anime.emoji}`,
+                personaInstruction: `أنت ${anime.nam
