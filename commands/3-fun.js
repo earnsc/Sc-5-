@@ -454,4 +454,239 @@ module.exports = {
                     { text: `⚠️ لازم تمنشن شخصين معاً، مثال: *${p}توافق @الأول @الثاني*` },
                     { quoted: msg }
                 );
-        
+                        return true;
+            }
+
+            const u1 = mentioned[0];
+            const u2 = mentioned[1];
+            const n1 = u1.split("@")[0].split(":")[0];
+            const n2 = u2.split("@")[0].split(":")[0];
+            const pct = randPct(1, 100);
+
+            const txt =
+                "╔════════════════════════════════════╗\n" +
+                "          💞 *مـقـيـاس الـتـوافـق* 💞\n" +
+                "╚════════════════════════════════════╝\n\n" +
+                `👤 *الأول:* @${n1}\n` +
+                `👤 *الثاني:* @${n2}\n` +
+                `📊 *نسبة التوافق:* *${pct}%*\n\n` +
+                `👑 *${config.botName}*`;
+
+            await sock.sendMessage(chatId, { text: txt, mentions: [u1, u2] }, { quoted: msg });
+            return true;
+        }
+
+        const target = mentioned[0] || quotedSender || sender;
+        const targetNum = target.split("@")[0].split(":")[0];
+
+        // .تقييم [@ أو رد]
+        if (cmd === "تقييم") {
+            const rate = (Math.random() * 9 + 1).toFixed(1);
+            const txt =
+                "╔════════════════════════════════════╗\n" +
+                "          ⭐ *تـقـيـيـم الـشـخـصـيـة* ⭐\n" +
+                "╚════════════════════════════════════╝\n\n" +
+                `👤 *العضو:* @${targetNum}\n` +
+                `🌟 *التقييم:* *${rate} / 10*\n\n` +
+                `👑 *${config.botName}*`;
+            await sock.sendMessage(chatId, { text: txt, mentions: [target] }, { quoted: msg });
+            return true;
+        }
+
+        // .زواج [@ أو عشوائي]
+        if (cmd === "زواج") {
+            let spouse = mentioned[0];
+            if (!spouse) {
+                const pool = await getRandomGroupMembers(sock, chatId, 8);
+                const others = pool.filter((id) => id !== sender);
+                spouse = others[0] || sender;
+            }
+            const sNum = spouse.split("@")[0].split(":")[0];
+            const txt =
+                "╔════════════════════════════════════╗\n" +
+                "          💍 *عـقـد قـران كـومـيـدي* 💍\n" +
+                "╚════════════════════════════════════╝\n\n" +
+                `🤵‍♂️ *الطرف الأول:* @${senderNum}\n` +
+                `👰‍♀️ *الطرف الثاني:* @${sNum}\n\n` +
+                `📜 ${randItem(MARRIAGE_JOKES)}\n\n` +
+                `👑 *${config.botName}*`;
+            await sock.sendMessage(chatId, { text: txt, mentions: [sender, spouse] }, { quoted: msg });
+            return true;
+        }
+
+        // .شخصية [@ أو رد]
+        if (cmd === "شخصية") {
+            const txt =
+                "╔════════════════════════════════════╗\n" +
+                "          🎭 *تـحـلـيـل الـشـخـصـيـة* 🎭\n" +
+                "╚════════════════════════════════════╝\n\n" +
+                `👤 *العضو:* @${targetNum}\n` +
+                `🧩 ${randItem(FUN_PROFILES)}\n\n` +
+                `👑 *${config.botName}*`;
+            await sock.sendMessage(chatId, { text: txt, mentions: [target] }, { quoted: msg });
+            return true;
+        }
+
+        // .محكمة [@ أو رد أو عشوائي]
+        if (cmd === "محكمة") {
+            let accused = mentioned[0] || quotedSender;
+            if (!accused) {
+                const pool = await getRandomGroupMembers(sock, chatId, 5);
+                accused = pool[0] || sender;
+            }
+            const accNum = accused.split("@")[0].split(":")[0];
+            const txt =
+                "╔════════════════════════════════════╗\n" +
+                "          ⚖️ *مـحـكـمـة SC BOT الـعـلـيـا* ⚖️\n" +
+                "╚════════════════════════════════════╝\n\n" +
+                `🚨 *المتهم:* @${accNum}\n` +
+                `📌 *التهمة:* ${randItem(COURT_CHARGES)}\n` +
+                `🔨 *القرار:* ${randItem(COURT_VERDICTS)}\n\n` +
+                `👑 *${config.botName}*`;
+            await sock.sendMessage(chatId, { text: txt, mentions: [accused] }, { quoted: msg });
+            return true;
+        }
+
+        // .نوع [@ أو رد]
+        if (cmd === "نوع") {
+            const malePct = randPct(5, 95);
+            const femalePct = 100 - malePct;
+            const txt =
+                "╔════════════════════════════════════╗\n" +
+                "          🧬 *فـحـص الـنـوع والـطـبـاع* 🧬\n" +
+                "╚════════════════════════════════════╝\n\n" +
+                `👤 *العضو:* @${targetNum}\n` +
+                `♂️ *نسبة الذكورة:* *${malePct}%*\n` +
+                `♀️ *نسبة الأنوثة:* *${femalePct}%*\n\n` +
+                `👑 *${config.botName}*`;
+            await sock.sendMessage(chatId, { text: txt, mentions: [target] }, { quoted: msg });
+            return true;
+        }
+
+        // .خيانة [@ أو رد]
+        if (cmd === "خيانة") {
+            const txt =
+                "╔════════════════════════════════════╗\n" +
+                "          🕵️ *رادار الـخـيـانـة والـغـدر* 🕵️\n" +
+                "╚════════════════════════════════════╝\n\n" +
+                `👤 *العضو:* @${targetNum}\n` +
+                `📉 *نسبة الخيانة:* *${randPct(1, 100)}%*\n` +
+                `🎭 ${randItem(BETRAYAL_TYPES)}\n\n` +
+                `👑 *${config.botName}*`;
+            await sock.sendMessage(chatId, { text: txt, mentions: [target] }, { quoted: msg });
+            return true;
+        }
+
+        // .غباء [@ أو رد]
+        if (cmd === "غباء") {
+            const txt =
+                "╔════════════════════════════════════╗\n" +
+                "          🤪 *مـؤشـر الـغـبـاء الـكـومـيـدي* 🤪\n" +
+                "╚════════════════════════════════════╝\n\n" +
+                `👤 *العضو:* @${targetNum}\n` +
+                `📊 *النسبة:* *${randPct(1, 100)}%*\n\n` +
+                `👑 *${config.botName}*`;
+            await sock.sendMessage(chatId, { text: txt, mentions: [target] }, { quoted: msg });
+            return true;
+        }
+
+        // .حظ [@ أو رد] : 140 عنصر بين مدح وسب وفضح
+        if (cmd === "حظ") {
+            const txt =
+                "╔════════════════════════════════════╗\n" +
+                "          🍀 *حـظـك الـيـوم (140)* 🍀\n" +
+                "╚════════════════════════════════════╝\n\n" +
+                `👤 *العضو:* @${targetNum}\n` +
+                `✨ ${randItem(LUCK_140)}\n\n` +
+                `👑 *${config.botName}*`;
+            await sock.sendMessage(chatId, { text: txt, mentions: [target] }, { quoted: msg });
+            return true;
+        }
+
+        // .كراش : يختار عضو عشوائي من الجروب
+        if (cmd === "كراش") {
+            const pool = await getRandomGroupMembers(sock, chatId, 8);
+            const candidates = pool.filter((id) => id !== sender);
+            const crush = candidates[0] || sender;
+            const cNum = crush.split("@")[0].split(":")[0];
+            const txt =
+                "╔════════════════════════════════════╗\n" +
+                "          💘 *مـكـتـشـف الـكـراش* 💘\n" +
+                "╚════════════════════════════════════╝\n\n" +
+                `👤 *المُرسِل:* @${senderNum}\n` +
+                `😍 *الكراش المرصود:* @${cNum}\n` +
+                `💞 *نسبة الإعجاب:* *${randPct(20, 99)}%*\n\n` +
+                `👑 *${config.botName}*`;
+            await sock.sendMessage(chatId, { text: txt, mentions: [sender, crush] }, { quoted: msg });
+            return true;
+        }
+
+        // .حظك : 30 حظ وتوقع
+        if (cmd === "حظك") {
+            const txt =
+                "╔════════════════════════════════════╗\n" +
+                "          🔮 *تـوقـعـات حـظـك (30)* 🔮\n" +
+                "╚════════════════════════════════════╝\n\n" +
+                `👤 *العضو:* @${senderNum}\n` +
+                `🎲 ${randItem(FORTUNE_30)}\n\n` +
+                `👑 *${config.botName}*`;
+            await sock.sendMessage(chatId, { text: txt, mentions: [sender] }, { quoted: msg });
+            return true;
+        }
+
+        // .تحدي : 40 تحدي
+        if (cmd === "تحدي") {
+            const txt =
+                "╔════════════════════════════════════╗\n" +
+                "          🔥 *تـحـديـات الـجـروب (40)* 🔥\n" +
+                "╚════════════════════════════════════╝\n\n" +
+                `👤 *المطلوب:* @${targetNum}\n` +
+                `⚔️ *التحدي:* ${randItem(CHALLENGES_40)}\n\n` +
+                `👑 *${config.botName}*`;
+            await sock.sendMessage(chatId, { text: txt, mentions: [target] }, { quoted: msg });
+            return true;
+        }
+
+        // .معاكسة : 30 معاكسة مصرية فكاهية
+        if (cmd === "معاكسة") {
+            const txt =
+                "╔════════════════════════════════════╗\n" +
+                "          😎 *مـعـاكـسـات مـصـريـة (30)* 😎\n" +
+                "╚════════════════════════════════════╝\n\n" +
+                `👤 *إلى:* @${targetNum}\n` +
+                `💬 ${randItem(EGYPTIAN_FLIRTS_30)}\n\n` +
+                `👑 *${config.botName}*`;
+            await sock.sendMessage(chatId, { text: txt, mentions: [target] }, { quoted: msg });
+            return true;
+        }
+
+        // .غزل : 15 كلام غزل رومانسي راقي
+        if (cmd === "غزل") {
+            const txt =
+                "╔════════════════════════════════════╗\n" +
+                "          🌹 *كـلام غـزل راقـي (15)* 🌹\n" +
+                "╚════════════════════════════════════╝\n\n" +
+                `👤 *إلى:* @${targetNum}\n` +
+                `💖 ${randItem(ROMANTIC_FLIRTS_15)}\n\n` +
+                `👑 *${config.botName}*`;
+            await sock.sendMessage(chatId, { text: txt, mentions: [target] }, { quoted: msg });
+            return true;
+        }
+
+        // .لو : 30 لو خيروك
+        if (cmd === "لو") {
+            const txt =
+                "╔════════════════════════════════════╗\n" +
+                "          🤔 *لـو خـيـروك (30)* 🤔\n" +
+                "╚════════════════════════════════════╝\n\n" +
+                `👤 *العضو:* @${senderNum}\n` +
+                `❓ ${randItem(WOULD_YOU_RATHER_30)}\n\n` +
+                `👑 *${config.botName}*`;
+            await sock.sendMessage(chatId, { text: txt, mentions: [sender] }, { quoted: msg });
+            return true;
+        }
+
+        return false;
+    }
+};
+
