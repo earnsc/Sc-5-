@@ -482,8 +482,8 @@ module.exports = {
             const aiReply = await generateSmartReply({
                 prompt: effectivePrompt,
                 personaTitle: `${anime.name} ${anime.emoji}`,
-                personaInstruction: `أنت ${anime.name} ($                personaInstruction: `أنت ${anime.name} (${anime.quote}) وتجيب بأسلوب شخصيتك.`,
-                memoryText: mem,
+                personaInstruction: `أنت ${anime.name} (${anime.quote}) وتجيب بأسلوب شخصيتك.`,
+memoryText: mem,
                 isOwner,
                 quotedText
             });
