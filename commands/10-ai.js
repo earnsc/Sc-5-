@@ -440,7 +440,7 @@ module.exports = {
             const effectivePrompt = restText || quotedText || "أهلاً بك، ماذا تقول؟";
             const mem = getRecentMemory(db, chatId, 8);
 
-            pushMemory(db, chatId, `عضو (@${senderNum})`, `${effectivePrompt}`);
+            pushMemory(db, chatId, `عضو (@${senderNum})`, effectivePrompt);
 
             const aiReply = await generateSmartReply({
                 prompt: effectivePrompt,
@@ -482,4 +482,33 @@ module.exports = {
             const aiReply = await generateSmartReply({
                 prompt: effectivePrompt,
                 personaTitle: `${anime.name} ${anime.emoji}`,
-                personaInstruction: `أنت ${anime.nam
+                personaInstruction: `أنت ${anime.name} ($                personaInstruction: `أنت ${anime.name} (${anime.quote}) وتجيب بأسلوب شخصيتك.`,
+                memoryText: mem,
+                isOwner,
+                quotedText
+            });
+
+            pushMemory(db, chatId, anime.name, aiReply);
+            saveDB(db);
+
+            const formatted =
+                "╔════════════════════════════════════╗\n" +
+                `    ${anime.emoji} *شـخـصـيـة أنـمـي: ${anime.name}* ${anime.emoji}\n` +
+                "╚════════════════════════════════════╝\n\n" +
+                (quotedText ? `📌 *تمت قراءة الرسالة المردود عليها:* ${quotedText.slice(0, 80)}\n\n` : "") +
+                `${aiReply}\n\n` +
+                `👤 *المتحدث:* @${senderNum}\n` +
+                `👑 *${config.botName}*`;
+
+            await sock.sendMessage(
+                chatId,
+                { text: formatted, mentions: [sender] },
+                { quoted: msg }
+            );
+            return true;
+        }
+
+        return false;
+    }
+};
+                
