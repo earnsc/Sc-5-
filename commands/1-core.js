@@ -224,7 +224,7 @@ module.exports = {
     async onMessage(ctx) {
         const { sock, msg, chatId, isGroup, sender, senderNum, config } = ctx;
         const body = (
-            ctx.body ??
+            ctx.body ||
             msg.message?.conversation ||
             msg.message?.extendedTextMessage?.text ||
             msg.message?.imageMessage?.caption ||
@@ -375,4 +375,4 @@ module.exports = {
         return false;
     }
 };
-            
+                     
