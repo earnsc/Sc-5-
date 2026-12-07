@@ -5,10 +5,10 @@ const {
     DisconnectReason,
     fetchLatestBaileysVersion
 } = require("@whiskeysockets/baileys");
+const qrcode = require("qrcode-terminal");
 const pino = require("pino");
 const fs = require("fs");
 const path = require("path");
-const readline = require("readline");
 const config = require("./config");
 
 const PORT = process.env.PORT || 8080;
@@ -32,27 +32,6 @@ server.listen(PORT, "0.0.0.0", () => {
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 const randomDelay = (min = config.antiBan.minDelayMs, max = config.antiBan.maxDelayMs) =>
     Math.floor(Math.random() * (max - min + 1)) + min;
-
-function normalizePhone(raw) {
-    return String(raw || "").replace(/[^0-9]/g, "");
-}
-
-function askPhoneNumber(promptText) {
-    return new Promise((resolve) => {
-        if (!process.stdin.isTTY && !process.stdin.readable) {
-            resolve("");
-            return;
-        }
-        const rl = readline.createInterface({
-            input: process.stdin,
-            output: process.stdout
-        });
-        rl.question(promptText, (answer) => {
-            rl.close();
-            resolve(normalizePhone(answer));
-        });
-    });
-}
 
 const messageStore = new Map();
 function cacheMessage(msg) {
@@ -178,28 +157,45 @@ if (fs.existsSync(commandsDir)) {
 }
 
 const authDir = path.join(__dirname, "auth_session");
+let activeSocket = null;
 let activeSocketStarting = false;
-let pairingRequestedForCurrentSocket = false;
-let pairingAttempts = 0;
+let restartTimeout = null;
+let consecutive515Count = 0;
+
+function scheduleRestart(delayMs = 5000) {
+    if (restartTimeout) return;
+    restartTimeout = setTimeout(async () => {
+        restartTimeout = null;
+        await startBot();
+    }, delayMs);
+}
+
+setInterval(async () => {
+    if (!activeSocket) return;
+    const db = loadDB();
+    const prayerMsg =
+        "╔══════════════════════════════════╗\n" +
+        "     🕌 *تـذكـيـر الـسـاعـة الـمـبـارك* 🕌\n" +
+        "╚══════════════════════════════════╝\n\n" +
+        "✨ *اللهم صل وسلم وبارك على سيدنا محمد صلى الله عليه وسلم* ✨\n" +
+        `👑 *${config.botName}*`;
+
+    for (const [jid, g] of Object.entries(db.groups)) {
+        if (g.prayersHourly && !g.sleeping) {
+            await sleep(randomDelay(1800, 3500));
+            await activeSocket.sendMessage(jid, { text: prayerMsg }).catch(() => {});
+        }
+    }
+}, 60 * 60 * 1000);
 
 async function startBot() {
     if (activeSocketStarting) return;
     activeSocketStarting = true;
-    pairingRequestedForCurrentSocket = false;
-
-    let shouldRestart = false;
 
     try {
         loadDB();
         const { state, saveCreds } = await useMultiFileAuthState(authDir);
         const { version } = await fetchLatestBaileysVersion();
-
-        let targetPhone = normalizePhone(process.env.PHONE || config.pairingPhone || "");
-        if (!state.creds.registered && targetPhone.length < 8) {
-            targetPhone = await askPhoneNumber(
-                "\n📱 أدخل رقم الهاتف بصيغة دولية بدون + (مثال: 201212056766): "
-            );
-        }
 
         const sock = makeWASocket({
             version,
@@ -213,54 +209,39 @@ async function startBot() {
             defaultQueryTimeoutMs: 60000
         });
 
+        activeSocket = sock;
         sock.ev.on("creds.update", saveCreds);
 
-        sock.ev.on("connection.update", async ({ connection, lastDisconnect }) => {
-            if (
-                connection === "connecting" &&
-                !sock.authState.creds.registered &&
-                targetPhone.length >= 8 &&
-                !pairingRequestedForCurrentSocket &&
-                pairingAttempts < 3
-            ) {
-                pairingRequestedForCurrentSocket = true;
-                pairingAttempts += 1;
-                try {
-                    await sleep(4000);
-                    const rawCode = await sock.requestPairingCode(targetPhone);
-                    const cleanCode = String(rawCode || "").trim().toUpperCase();
-                    const formatted = cleanCode.match(/.{1,4}/g)?.join("-") || cleanCode;
-                    console.log("\n╔══════════════════════════════════════════╗");
-                    console.log(`  🔐 كود الربط للرقم (${targetPhone}):`);
-                    console.log(`  👉  ${formatted}`);
-                    console.log("  أدخله فوراً في واتساب خلال دقيقة واحدة");
-                    console.log("╚══════════════════════════════════════════╝\n");
-                } catch (err) {
-                    pairingRequestedForCurrentSocket = false;
-                    console.log("❌ تعذر إصدار كود الربط:", err?.message || err);
-                }
+        sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
+            if (qr) {
+                console.log("\n📱 امسح رمز QR التالي من واتساب (الأجهزة المرتبطة > ربط جهاز):\n");
+                qrcode.generate(qr, { small: true });
             }
 
             if (connection === "open") {
-                pairingAttempts = 0;
+                consecutive515Count = 0;
                 console.log(`\n✅ تم تشغيل ${config.botName} بنجاح ومتصل الآن!\n`);
             } else if (connection === "close") {
+                activeSocket = null;
                 const statusCode = lastDisconnect?.error?.output?.statusCode;
-                console.log(`⚠️ تم إغلاق الاتصال (Status: ${statusCode || "غير معروف"})`);
 
                 if (statusCode === DisconnectReason.loggedOut) {
+                    consecutive515Count = 0;
                     console.log("❌ تم تسجيل الخروج من الجلسة. احذف مجلد auth_session وأعد التشغيل.");
                     return;
                 }
 
-                if (!sock.authState.creds.registered && pairingAttempts >= 3) {
-                    console.log("⚠️ تم تنظيف جلسة الربط غير المكتملة؛ أعد التشغيل لإصدار كود جديد.");
-                    fs.rmSync(authDir, { recursive: true, force: true });
-                    pairingAttempts = 0;
+                if (statusCode === DisconnectReason.restartRequired || statusCode === 515) {
+                    consecutive515Count += 1;
+                    console.log("🔄 واتساب طلب إعادة مزامنة الجلسة، جاري الاستكمال بهدوء...");
+                    const waitMs = consecutive515Count > 3 ? 12000 : 6000;
+                    scheduleRestart(waitMs);
                     return;
                 }
 
-                shouldRestart = true;
+                consecutive515Count = 0;
+                console.log(`⚠️ تم إغلاق الاتصال (Status: ${statusCode || "غير معروف"})؛ جاري إعادة المحاولة...`);
+                scheduleRestart(5000);
             }
         });
 
@@ -297,23 +278,6 @@ async function startBot() {
                 }
             }
         });
-
-        setInterval(async () => {
-            const db = loadDB();
-            const prayerMsg =
-                "╔══════════════════════════════════╗\n" +
-                "     🕌 *تـذكـيـر الـسـاعـة الـمـبـارك* 🕌\n" +
-                "╚══════════════════════════════════╝\n\n" +
-                "✨ *اللهم صل وسلم وبارك على سيدنا محمد صلى الله عليه وسلم* ✨\n" +
-                `👑 *${config.botName}*`;
-
-            for (const [jid, g] of Object.entries(db.groups)) {
-                if (g.prayersHourly && !g.sleeping) {
-                    await sleep(randomDelay(1800, 3500));
-                    await sock.sendMessage(jid, { text: prayerMsg }).catch(() => {});
-                }
-            }
-        }, 60 * 60 * 1000);
 
         sock.ev.on("messages.upsert", async ({ messages, type }) => {
             if (type !== "notify") return;
@@ -417,11 +381,6 @@ async function startBot() {
         });
     } finally {
         activeSocketStarting = false;
-    }
-
-    if (shouldRestart) {
-        await sleep(5000);
-        startBot();
     }
 }
 
