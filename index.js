@@ -1,15 +1,4 @@
 const http = require("http");
-
-const PORT = process.env.PORT || 8080;
-http
-  .createServer((req, res) => {
-    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
-    res.end("SC BOT V5 is running");
-  })
-  .listen(PORT, "0.0.0.0", () => {
-    console.log(`HTTP health server listening on port ${PORT}`);
-  });
-
 const {
     default: makeWASocket,
     useMultiFileAuthState,
@@ -21,6 +10,24 @@ const fs = require("fs");
 const path = require("path");
 const readline = require("readline");
 const config = require("./config");
+
+const PORT = process.env.PORT || 8080;
+const server = http.createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("SC BOT V5 is running");
+});
+
+server.on("error", (err) => {
+    if (err.code === "EADDRINUSE") {
+        console.log(`⚠️ المنفذ ${PORT} مشغول بالفعل؛ سيتم متابعة تشغيل البوت.`);
+    } else {
+        console.log("⚠️ خطأ في خادم HTTP:", err.message);
+    }
+});
+
+server.listen(PORT, "0.0.0.0", () => {
+    console.log(`HTTP health server listening on port ${PORT}`);
+});
 
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 const randomDelay = (min = config.antiBan.minDelayMs, max = config.antiBan.maxDelayMs) =>
@@ -80,28 +87,42 @@ function extractMessageText(messageObj) {
 }
 
 const dbPath = path.join(__dirname, "database.json");
+let cachedDB = null;
+let saveTimer = null;
+
+function createDefaultDB() {
+    return {
+        users: {},
+        groups: {},
+        bannedUsers: [],
+        subBots: [],
+        eliteMode: false,
+        aiEnabled: true,
+        aiDiscussion: false,
+        aiOpenChat: false,
+        aiMemory: [],
+        stats: {
+            totalMessages: 0,
+            daily: {},
+            weekly: {},
+            activityHours: {}
+        }
+    };
+}
+
 function loadDB() {
-    if (!fs.existsSync(dbPath)) {
-        const init = {
-            users: {},
-            groups: {},
-            bannedUsers: [],
-            subBots: [],
-            eliteMode: false,
-            aiEnabled: true,
-            aiDiscussion: false,
-            aiOpenChat: false,
-            aiMemory: [],
-            stats: {
-                totalMessages: 0,
-                daily: {},
-                weekly: {},
-                activityHours: {}
-            }
-        };
-        fs.writeFileSync(dbPath, JSON.stringify(init, null, 2));
+    if (cachedDB) return cachedDB;
+
+    let data = createDefaultDB();
+    if (fs.existsSync(dbPath)) {
+        try {
+            const parsed = JSON.parse(fs.readFileSync(dbPath, "utf-8"));
+            data = { ...data, ...parsed };
+        } catch (_) {
+            data = createDefaultDB();
+        }
     }
-    const data = JSON.parse(fs.readFileSync(dbPath, "utf-8"));
+
     data.users ||= {};
     data.groups ||= {};
     data.bannedUsers ||= [];
@@ -111,11 +132,23 @@ function loadDB() {
     if (typeof data.aiEnabled !== "boolean") data.aiEnabled = true;
     if (typeof data.aiDiscussion !== "boolean") data.aiDiscussion = false;
     if (typeof data.aiOpenChat !== "boolean") data.aiOpenChat = false;
-    return data;
+
+    cachedDB = data;
+    return cachedDB;
 }
 
-function saveDB(db) {
-    fs.writeFileSync(dbPath, JSON.stringify(db, null, 2));
+function saveDB(db = cachedDB) {
+    if (!db) return;
+    cachedDB = db;
+    if (saveTimer) return;
+    saveTimer = setTimeout(() => {
+        saveTimer = null;
+        try {
+            fs.writeFileSync(dbPath, JSON.stringify(cachedDB, null, 2));
+        } catch (err) {
+            console.log("⚠️ خطأ أثناء حفظ database.json:", err.message);
+        }
+    }, 1000);
 }
 
 let globalReplyTimestamps = [];
@@ -145,16 +178,19 @@ if (fs.existsSync(commandsDir)) {
 }
 
 const authDir = path.join(__dirname, "auth_session");
-let isStarting = false;
+let activeSocketStarting = false;
 let pairingRequestedForCurrentSocket = false;
 let pairingAttempts = 0;
 
 async function startBot() {
-    if (isStarting) return;
-    isStarting = true;
+    if (activeSocketStarting) return;
+    activeSocketStarting = true;
     pairingRequestedForCurrentSocket = false;
 
+    let shouldRestart = false;
+
     try {
+        loadDB();
         const { state, saveCreds } = await useMultiFileAuthState(authDir);
         const { version } = await fetchLatestBaileysVersion();
 
@@ -217,7 +253,6 @@ async function startBot() {
                     return;
                 }
 
-                // إذا لم يتم الربط بعد وفشل الكود عدة مرات، نظف الجلسة الناقصة لتفادي كود تالف
                 if (!sock.authState.creds.registered && pairingAttempts >= 3) {
                     console.log("⚠️ تم تنظيف جلسة الربط غير المكتملة؛ أعد التشغيل لإصدار كود جديد.");
                     fs.rmSync(authDir, { recursive: true, force: true });
@@ -225,9 +260,7 @@ async function startBot() {
                     return;
                 }
 
-                await sleep(5000);
-                isStarting = false;
-                startBot();
+                shouldRestart = true;
             }
         });
 
@@ -298,8 +331,8 @@ async function startBot() {
 
             if (!isOwner && db.bannedUsers.includes(senderNum)) return;
 
-            const todayKey = new Date().toISOString().slice(0, 10);
             const nowObj = new Date();
+            const todayKey = nowObj.toISOString().slice(0, 10);
             const weekStart = new Date(nowObj);
             weekStart.setDate(nowObj.getDate() - nowObj.getDay());
             const weekKey = weekStart.toISOString().slice(0, 10);
@@ -364,22 +397,32 @@ async function startBot() {
                 sender,
                 senderNum,
                 isOwner,
+                body: rawText,
                 config,
                 messageStore,
                 extractMessageText
             };
 
             for (const file of Object.keys(modules)) {
-                if (typeof modules[file].onMessage === "function") {
-                    const handled = await modules[file].onMessage(ctx);
+                const mod = modules[file];
+                const handler = typeof mod?.onMessage === "function"
+                    ? mod.onMessage
+                    : (typeof mod === "function" ? mod : null);
+
+                if (handler) {
+                    const handled = await handler(ctx);
                     if (handled) break;
                 }
             }
         });
     } finally {
-        isStarting = false;
+        activeSocketStarting = false;
+    }
+
+    if (shouldRestart) {
+        await sleep(5000);
+        startBot();
     }
 }
 
 startBot();
-                  
