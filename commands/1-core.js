@@ -225,181 +225,58 @@ function findSection(query) {
 module.exports = {
     SECTIONS,
     async onMessage(ctx) {
-        const { sock, msg, chatId, sender, senderNum, config } = ctx;
-        const body = (
-            msg.message.conversation ||
-            msg.message.extendedTextMessage?.text ||
-            msg.message.imageMessage?.caption ||
-            ""
-        ).trim();
+        try {
+            const { sock, msg, chatId, sender, senderNum, config } = ctx;
+            const body = (
+                ctx.body ||
+                msg?.message?.conversation ||
+                msg?.message?.extendedTextMessage?.text ||
+                msg?.message?.imageMessage?.caption ||
+                ""
+            ).trim();
 
-        const p = config.prefix;
-        const lower = body.toLowerCase();
+            const p = config?.prefix || ".";
+            const lower = body.toLowerCase();
 
-        // عرض القائمة الرئيسية أو أوامر قسم معين
-        if (
-            lower === `${p}القائمة` ||
-            lower.startsWith(`${p}القائمة `) ||
-            lower === `${p}اوامر` ||
-            lower.startsWith(`${p}اوامر `) ||
-            lower === `${p}مساعدة` ||
-            lower.startsWith(`${p}مساعدة `)
-        ) {
-            const arg = body.replace(/^[^\s]+\s*/, "").trim();
-            if (!arg) {
-                await sock.sendMessage(chatId, { text: buildMainMenu(config) }, { quoted: msg });
-                return true;
-            }
-            const sec = findSection(arg);
-            if (!sec) {
-                await sock.sendMessage(
-                    chatId,
-                    {
-                        text:
-                            `⚠️ لم يتم العثور على القسم *(${arg})*.\n` +
-                            `اكتب *${p}القائمة* لعرض أرقام وأسماء الأقسام الـ 12.`
-                    },
-                    { quoted: msg }
-                );
-                return true;
-            }
-
-            const secMsg =
-                "╔════════════════════════════════════╗\n" +
-                `    ${sec.title} (${sec.num}/12)\n` +
-                "╚════════════════════════════════════╝\n\n" +
-                sec.commands.join("\n") +
-                `\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n👑 *${config.botName}*`;
-            await sock.sendMessage(chatId, { text: secMsg }, { quoted: msg });
-            return true;
-        }
-
-        // أمر .بوت : اسم المطور ورقمه ومعلومات البوت
-        if (lower === `${p}بوت`) {
-            const ownerList = config.owners.map((n) => `• +${n}`).join("\n");
-            const botInfo =
-                "╔════════════════════════════════════╗\n" +
-                `    🤖 *مـعـلـومـات ${config.botName}* 🤖\n` +
-                "╚════════════════════════════════════╝\n\n" +
-                `🏷️ *اسم البوت:* ${config.botName}\n` +
-                `👥 *الفريق:* ${config.teamName}\n` +
-                `👑 *المطورون وأرقامهم:*\n${ownerList}\n` +
-                `⚡ *البادئة:* ${config.prefix}\n` +
-                `📢 *القناة:* ${config.channelLink}\n` +
-                `🛡️ *الحالة:* نشط ومحمي بنظام Anti-Ban\n\n` +
-                `✨ اكتب *${p}القائمة* لاختيار الأقسام أو *${p}شرح* لشرح الأوامر.`;
-            await sock.sendMessage(chatId, { text: botInfo }, { quoted: msg });
-            return true;
-        }
-
-        // أمر .شرح : يشرح كل أوامر البوت
-        if (lower === `${p}شرح` || lower.startsWith(`${p}شرح `)) {
-            const arg = body.replace(/^[^\s]+\s*/, "").trim();
-            if (arg) {
-                const sec = findSection(arg);
-                if (sec) {
-                    const detailedSec =
-                        "╔════════════════════════════════════╗\n" +
-                        `    📖 *شـرح قـسـم: ${sec.title}*\n` +
-                        "╚════════════════════════════════════╝\n\n" +
-                        sec.commands.join("\n") +
-                        `\n\n👑 *${config.botName}*`;
-                    await sock.sendMessage(chatId, { text: detailedSec }, { quoted: msg });
+            // عرض القائمة الرئيسية أو أوامر قسم معين
+            if (
+                lower === `${p}القائمة` ||
+                lower.startsWith(`${p}القائمة `) ||
+                lower === `${p}اوامر` ||
+                lower.startsWith(`${p}اوامر `) ||
+                lower === `${p}مساعدة` ||
+                lower.startsWith(`${p}مساعدة `)
+            ) {
+                const arg = body.replace(/^[^\s]+\s*/, "").trim();
+                if (!arg) {
+                    await sock.sendMessage(chatId, { text: buildMainMenu(config) }, { quoted: msg });
                     return true;
                 }
-            }
-
-            const fullGuide = Object.entries(SECTIONS)
-                .map(([num, sec]) => `【 ${num}. ${sec.title} 】\n${sec.commands.join("\n")}`)
-                .join("\n\n");
-
-            await sock.sendMessage(
-                chatId,
-                {
-                    text:
-                        "╔════════════════════════════════════╗\n" +
-                        `    📖 *الـشـرح الـشـامـل لـأوامـر ${config.botName}* 📖\n` +
-                        "╚════════════════════════════════════╝\n\n" +
-                        fullGuide
-                },
-                { quoted: msg }
-            );
-            return true;
-        }
-
-        // أمر .بروفايل : يجلب صورة البروفايل (ولو خاص بدون منشن)
-        if (lower === `${p}بروفايل` || lower.startsWith(`${p}بروفايل `)) {
-            const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
-            const quotedParticipant = msg.message?.extendedTextMessage?.contextInfo?.participant;
-            const targetJid = mentioned[0] || quotedParticipant || sender;
-            const targetNum = targetJid.split("@")[0].split(":")[0];
-
-            let ppUrl = null;
-            try {
-                ppUrl = await sock.profilePictureUrl(targetJid, "image");
-            } catch {
-                try {
-                    ppUrl = await sock.profilePictureUrl(targetJid, "preview");
-                } catch {
-                    ppUrl = null;
+                const sec = findSection(arg);
+                if (!sec) {
+                    await sock.sendMessage(
+                        chatId,
+                        {
+                            text:
+                                `⚠️ لم يتم العثور على القسم *(${arg})*.\n` +
+                                `اكتب *${p}القائمة* لعرض أرقام وأسماء الأقسام الـ 12.`
+                        },
+                        { quoted: msg }
+                    );
+                    return true;
                 }
+
+                const secMsg =
+                    "╔════════════════════════════════════╗\n" +
+                    `    ${sec.title} (${sec.num}/12)\n` +
+                    "╚════════════════════════════════════╝\n\n" +
+                    sec.commands.join("\n") +
+                    `\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n👑 *${config.botName}*`;
+                await sock.sendMessage(chatId, { text: secMsg }, { quoted: msg });
+                return true;
             }
 
-            const caption =
-                "╔════════════════════════════════════╗\n" +
-                "        🖼️ *بـروفـايـل الـعـضـو* 🖼️\n" +
-                "╚════════════════════════════════════╝\n\n" +
-                `👤 *المستخدم:* @${targetNum}\n` +
-                `🔒 *حالة الصورة:* ${ppUrl ? "متاحة" : "خاصة أو غير متاحة للعرض"}\n` +
-                `👑 *${config.botName}*`;
-
-            if (ppUrl) {
-                await sock.sendMessage(
-                    chatId,
-                    { image: { url: ppUrl }, caption, mentions: [targetJid] },
-                    { quoted: msg }
-                );
-            } else {
-                await sock.sendMessage(
-                    chatId,
-                    { text: caption, mentions: [targetJid] },
-                    { quoted: msg }
-                );
-            }
-            return true;
-        }
-
-        // أمر .ping و .صاحي
-        if (lower === `${p}ping` || lower === `${p}صاحي`) {
-            const start = Date.now();
-            const sent = await sock.sendMessage(
-                chatId,
-                {
-                    text:
-                        "╔════════════════════════════════════╗\n" +
-                        `    💚 *أهـلاً بـك، ${config.botName} صـاحـي ونـشـط!* 💚\n` +
-                        "╚════════════════════════════════════╝\n\n" +
-                        "⚡ *جاري قياس سرعة الاستجابة...*"
-                },
-                { quoted: msg }
-            );
-            const latency = Date.now() - start;
-            if (sent?.key) {
-                await sock.sendMessage(chatId, {
-                    text:
-                        "╔════════════════════════════════════╗\n" +
-                        `    💚 *أهـلاً بـك، ${config.botName} صـاحـي ونـشـط!* 💚\n` +
-                        "╚════════════════════════════════════╝\n\n" +
-                        `🚀 *سرعة الاستجابة (Ping):* ${latency} ms\n` +
-                        `👤 *المستدعي:* @${senderNum}\n` +
-                        `👑 *فريق العمل:* ${config.teamName}`,
-                    mentions: [sender]
-                });
-            }
-            return true;
-        }
-
-        return false;
-    }
-};
-      
+            // أمر .بوت : اسم المطور ورقمه ومعلومات البوت
+            if (lower === `${p}بوت`) {
+                const ownerList = (config.owners || []).map((n) =>
+                    
