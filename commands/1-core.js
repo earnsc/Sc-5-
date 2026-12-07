@@ -185,7 +185,6 @@ const SECTIONS = {
         ]
     }
 };
-
 function buildMainMenu(config) {
     return (
         "╔════════════════════════════════════╗\n" +
@@ -209,7 +208,6 @@ function buildMainMenu(config) {
         "💡 *أوامر سريعة:* `.بوت` • `.شرح` • `.ping` • `.صاحي`"
     );
 }
-
 function findSection(query) {
     if (!query) return null;
     const clean = query.trim().toLowerCase();
@@ -221,7 +219,6 @@ function findSection(query) {
     }
     return null;
 }
-
 module.exports = {
     SECTIONS,
     async onMessage(ctx) {
@@ -233,10 +230,8 @@ module.exports = {
             msg.message?.imageMessage?.caption ||
             ""
         ).trim();
-
         const p = config.prefix;
         const lower = body.toLowerCase();
-
         if (
             lower === `${p}القائمة` ||
             lower.startsWith(`${p}القائمة `) ||
@@ -263,7 +258,6 @@ module.exports = {
                 );
                 return true;
             }
-
             const secMsg =
                 "╔════════════════════════════════════╗\n" +
                 `    ${sec.title} (${sec.num}/12)\n` +
@@ -273,7 +267,6 @@ module.exports = {
             await sock.sendMessage(chatId, { text: secMsg }, { quoted: msg });
             return true;
         }
-
         if (lower === `${p}بوت`) {
             const ownerList = config.owners.map((n) => `• +${n}`).join("\n");
             const botInfo =
@@ -290,7 +283,6 @@ module.exports = {
             await sock.sendMessage(chatId, { text: botInfo }, { quoted: msg });
             return true;
         }
-
         if (lower === `${p}شرح` || lower.startsWith(`${p}شرح `)) {
             const arg = body.replace(/^[^\s]+\s*/, "").trim();
             if (arg) {
@@ -306,7 +298,6 @@ module.exports = {
                     return true;
                 }
             }
-
             for (const [num, sec] of Object.entries(SECTIONS)) {
                 const partText =
                     `【 ${num}. ${sec.title} 】\n` +
@@ -316,13 +307,11 @@ module.exports = {
             }
             return true;
         }
-
         if (lower === `${p}بروفايل` || lower.startsWith(`${p}بروفايل `)) {
             const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
             const quotedParticipant = msg.message?.extendedTextMessage?.contextInfo?.participant;
             const targetJid = mentioned[0] || quotedParticipant || (!isGroup ? chatId : sender);
             const targetNum = targetJid.split("@")[0].split(":")[0];
-
             let ppUrl = null;
             try {
                 ppUrl = await sock.profilePictureUrl(targetJid, "image");
@@ -333,7 +322,6 @@ module.exports = {
                     ppUrl = null;
                 }
             }
-
             const caption =
                 "╔════════════════════════════════════╗\n" +
                 "        🖼️ *بـروفـايـل الـعـضـو* 🖼️\n" +
@@ -341,7 +329,6 @@ module.exports = {
                 `👤 *المستخدم:* @${targetNum}\n` +
                 `🔒 *حالة الصورة:* ${ppUrl ? "متاحة" : "خاصة أو غير متاحة للعرض"}\n` +
                 `👑 *${config.botName}*`;
-
             if (ppUrl) {
                 await sock.sendMessage(
                     chatId,
@@ -357,7 +344,6 @@ module.exports = {
             }
             return true;
         }
-
         if (lower === `${p}ping` || lower === `${p}صاحي`) {
             const start = Date.now();
             const sent = await sock.sendMessage(
@@ -386,7 +372,7 @@ module.exports = {
             }
             return true;
         }
-
         return false;
     }
 };
+            
