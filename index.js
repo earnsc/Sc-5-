@@ -152,7 +152,11 @@ const modules = {};
 const commandsDir = path.join(__dirname, "commands");
 if (fs.existsSync(commandsDir)) {
     for (const file of fs.readdirSync(commandsDir).filter((f) => f.endsWith(".js")).sort()) {
-        modules[file] = require(path.join(commandsDir, file));
+        try {
+            modules[file] = require(path.join(commandsDir, file));
+        } catch (err) {
+            console.log(`⚠️ خطأ أثناء تحميل ${file}:`, err.message);
+        }
     }
 }
 
@@ -374,8 +378,12 @@ async function startBot() {
                     : (typeof mod === "function" ? mod : null);
 
                 if (handler) {
-                    const handled = await handler(ctx);
-                    if (handled) break;
+                    try {
+                        const handled = await handler(ctx);
+                        if (handled) break;
+                    } catch (err) {
+                        console.log(`⚠️ خطأ أثناء تنفيذ ${file}:`, err.message);
+                    }
                 }
             }
         });
@@ -385,3 +393,4 @@ async function startBot() {
 }
 
 startBot();
+                
